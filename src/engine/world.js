@@ -1,7 +1,7 @@
 // The sets: dad's front yard on a golden morning, the kitchen and the living room.
 import { THREE, V, mat, basic, mesh, group, box, rbox, cyl, sph, cap, torus, strut, glow, canvasTex, speckle, rng, lights } from './kit';
 
-function skyDome(scene) {
+export function skyDome(scene) {
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
     vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -16,7 +16,7 @@ function skyDome(scene) {
   scene.add(new THREE.Mesh(new THREE.SphereGeometry(80, 32, 24), m));
 }
 
-function tree(parent, pos, s, seed) {
+export function tree(parent, pos, s, seed) {
   const r = rng(seed);
   const g = group(parent, pos);
   g.scale.setScalar(s);
@@ -34,7 +34,7 @@ function tree(parent, pos, s, seed) {
   return crown;
 }
 
-function bush(parent, pos, s, seed, flowers) {
+export function bush(parent, pos, s, seed, flowers) {
   const r = rng(seed);
   const g = group(parent, pos);
   g.scale.setScalar(s);
@@ -232,19 +232,19 @@ export function buildYard() {
   return { scene, door, animate };
 }
 
-function room(scene, { wall, wall2, floorTex, width = 8, back = -1.9 }) {
+export function room(scene, { wall, wall2, floorTex, width = 8, back = -1.9 }) {
   mesh(new THREE.PlaneGeometry(14, 10), mat('#ffffff', { map: floorTex, roughness: 0.6 }), scene, [0, 0, 1], { rot: [-Math.PI / 2, 0, 0], cast: false });
   mesh(box(width, 3.4, 0.1), mat(wall, { roughness: 0.95 }), scene, [0, 1.7, back - 0.05], { cast: false });
   for (const s of [-1, 1]) mesh(box(0.1, 3.4, 7), mat(wall2, { roughness: 0.95 }), scene, [s * (width / 2 + 0.05), 1.7, back + 3.5], { cast: false });
   mesh(box(width, 0.12, 0.04), mat('#f6efe0'), scene, [0, 0.06, back + 0.01]);
 }
 
-function frameArt(parent, pos, w, h, draw) {
+export function frameArt(parent, pos, w, h, draw) {
   mesh(rbox(w + 0.08, h + 0.08, 0.05, 0.012), mat('#6b4429'), parent, pos);
   mesh(new THREE.PlaneGeometry(w, h), mat('#ffffff', { map: canvasTex(256, Math.round((256 * h) / w), draw) }), parent, [pos[0], pos[1], pos[2] + 0.028], { cast: false });
 }
 
-function wallClock(parent, pos) {
+export function wallClock(parent, pos) {
   const g = group(parent, pos);
   mesh(cyl(0.2, 0.2, 0.05, 40), mat('#2f6f6c'), g, [0, 0, 0], { rot: [Math.PI / 2, 0, 0] });
   mesh(new THREE.CircleGeometry(0.17, 40), mat('#fbf5e6'), g, [0, 0, 0.028], { cast: false });

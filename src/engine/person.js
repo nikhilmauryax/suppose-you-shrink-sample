@@ -1,5 +1,5 @@
 // A jointed, posable person. pose() takes world-space targets and solves arms and legs (two-bone IK).
-import { THREE, V, mat, basic, mesh, group, sph, cap, cyl, box, rbox, torus, limbGeo, between, canvasTex, rng, clamp } from './kit';
+import { THREE, V, mat, basic, mesh, group, sph, cap, cyl, box, rbox, torus, limbGeo, between, strut, canvasTex, rng, clamp, lerp } from './kit';
 
 const UP = V(0, 1, 0);
 
@@ -11,6 +11,44 @@ function ik(root, target, a, b, pole) {
   const h = Math.sqrt(Math.max(0, a * a - x * x));
   const p = pole.clone().addScaledVector(d, -pole.dot(d)).normalize();
   return [root.clone().addScaledVector(d, x).addScaledVector(p, h), root.clone().addScaledVector(d, len)];
+}
+
+const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
+
+function headGeo() {
+  const g = new THREE.SphereGeometry(0.172, 96, 72);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) * 0.98, y = p.getY(i) * 1.02;
+    let z = p.getZ(i) * 0.95;
+    if (z > 0) z += 0.011 * Math.exp(-(((y + 0.095) / 0.045) ** 2) - (x / 0.085) ** 2);
+    p.setXYZ(i, x, y, z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// a single sculpted shell: outside the head above the hairline, tucked inside it below
+function hairGeo(L) {
+  const g = new THREE.SphereGeometry(1, 160, 120);
+  const p = g.attributes.position;
+  const col = new Float32Array(p.count * 3);
+  const base = new THREE.Color(L.hair), grey = new THREE.Color('#a39a92'), c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const front = smooth(0.15, 0.8, z), back = smooth(0.0, 0.8, -z);
+    const line = lerp(lerp(0.05, L.receding ? 0.8 : 0.6, front), -0.42, back);
+    const on = smooth(line - 0.05, line + 0.07, y);
+    const quiff = L.receding ? 0 : 0.026 * Math.exp(-(((y - 0.82) / 0.22) ** 2) - (((z - 0.55) / 0.32) ** 2) - (((x + 0.1) / 0.6) ** 2));
+    const R = lerp(0.16, (L.receding ? 0.177 : 0.184) + quiff + 0.004 * smooth(0.5, 1, y), on);
+    p.setXYZ(i, x * R * 0.985, y * R * 1.02, z * R * 0.962);
+    c.copy(base);
+    if (L.receding) c.lerp(grey, smooth(0.62, 0.9, Math.abs(x)) * (1 - back));
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
 }
 
 function makeHand(parent, skin, nail, side) {
@@ -108,37 +146,16 @@ export function makePerson(parent, look) {
     mesh(rbox(0.108, 0.009, 0.016, 0.003), trim, pocket, [0, 0.038, 0.01]);
   }
 
-  // neck and head
+  // neck and head: one smooth surface for skull and chin, one for the hair (no separate lumps or tufts)
   mesh(cyl(0.05, 0.058, 0.11, 20), skin, torso, [0, 0.5, 0]);
   const head = group(torso, [0, 0.69, 0.005]);
-  mesh(sph(0.172, 48), skin, head, [0, 0, 0], { scale: [0.98, 1.02, 0.95] });
-  mesh(sph(0.11, 32), skin, head, [0, -0.072, 0.045], { scale: [1.1, 0.75, 1] });
+  mesh(headGeo(), skin, head, [0, 0, 0], { receive: false });
   for (const s of [-1, 1]) {
-    const ear = group(head, [s * 0.168, -0.015, -0.005]);
-    mesh(sph(0.036, 16), skin, ear, [0, 0, 0], { scale: [0.55, 1.1, 0.8] });
-    mesh(torus(0.018, 0.005, Math.PI * 1.4, 16), nail, ear, [s * 0.016, 0, 0.004], { rot: [0, s * Math.PI / 2, 0] });
+    const ear = group(head, [s * 0.165, -0.015, -0.005]);
+    mesh(sph(0.036, 32), skin, ear, [0, 0, 0], { scale: [0.55, 1.1, 0.8], receive: false });
+    mesh(torus(0.017, 0.005, Math.PI * 1.4, 32), skin, ear, [s * 0.016, 0, 0.004], { rot: [0, s * Math.PI / 2, 0], receive: false });
   }
-  // hair: cap, back volume, locks
-  mesh(new THREE.SphereGeometry(L.receding ? 0.178 : 0.183, 48, 24, 0, Math.PI * 2, 0, Math.PI * (L.receding ? 0.37 : 0.44)), hair, head, [0, 0.008, -0.008], { rot: [L.receding ? -0.6 : -0.34, 0, 0] });
-  mesh(sph(0.158, 32), hair, head, [0, -0.002, -0.042]);
-  const sweep = V(-0.8, 0.05, 0.55);
-  for (let i = 0; i < (L.tufts ?? 130); i++) {
-    const a = r() * Math.PI * 2, b = r() * 1.15;
-    const n = V(Math.sin(b) * Math.cos(a), Math.cos(b), Math.sin(b) * Math.sin(a));
-    if (n.z > 0.35 && n.y < 0.82) continue;
-    if (n.z > -0.2 && n.y < 0.5) continue;
-    const t = mesh(cap(0.011 + r() * 0.011, 0.035 + r() * 0.04, 8), hair, head, [n.x * 0.172, n.y * 0.176 + 0.008, n.z * 0.166 - 0.008]);
-    t.quaternion.setFromUnitVectors(UP, sweep.clone().addScaledVector(n, -sweep.dot(n)).normalize());
-  }
-  if (!L.receding) {
-    for (let i = 0; i < 9; i++) {
-      const x = -0.1 + i * 0.025;
-      const t = mesh(cap(0.022, 0.07, 10), hair, head, [x, 0.138 - x * x * 1.6, 0.108 - x * x * 1.2 + (r() - 0.5) * 0.008]);
-      t.rotation.set(0.5, 0, 1.15 + x * 1.5);
-    }
-  }
-  for (const s of [-1, 1]) mesh(cap(0.014, 0.06, 8), L.receding ? mat('#b9b1a8') : hair, head, [s * 0.158, 0.02, 0.045]);
-  if (L.receding) for (const s of [-1, 1]) for (let i = 0; i < 9; i++) mesh(cap(0.01, 0.035, 6), mat('#a89f96'), head, [s * (0.155 - i * 0.004), 0.06 - (i % 3) * 0.028, 0.02 - i * 0.012], { rot: [0.9, 0, s * 0.2] });
+  mesh(hairGeo(L), mat('#ffffff', { vertexColors: true, roughness: 0.6 }), head, [0, 0, 0], { receive: false });
 
   // face
   const eyes = [], pupils = [], brows = [], lids = [];
@@ -153,13 +170,12 @@ export function makePerson(parent, look) {
     lids.push(mesh(torus(0.036, 0.0048, Math.PI * 0.8, 20), hair, e, [0, 0.002, 0.012], { rot: [0, 0, Math.PI * 0.1], cast: false }));
     eyes.push(e); pupils.push(p);
     const b = group(head, [s * 0.064, 0.064, 0.158]);
-    mesh(cap(0.0095, 0.05, 8), hair, b, [0, 0, 0], { rot: [0, 0, Math.PI / 2] });
+    mesh(torus(0.05, 0.0068, 1.15, 32), hair, b, [0, -0.049, -0.002], { rot: [0, 0, Math.PI / 2 - 0.575], receive: false });
     brows.push(b);
-    mesh(sph(0.028, 14), mat('#c4745c', { roughness: 0.9, transparent: true, opacity: 0.45 }), head, [s * 0.098, -0.048, 0.129], { scale: [1.2, 0.75, 0.4], rot: [0, s * 0.6, 0], cast: false });
   }
-  mesh(sph(0.023, 16), skin, head, [0, -0.033, 0.168], { scale: [0.95, 1.05, 0.95] });
+  mesh(sph(0.022, 32), skin, head, [0, -0.033, 0.163], { scale: [0.95, 1.05, 0.95], receive: false });
   const mouths = {};
-  const mz = 0.163, my = -0.087;
+  const mz = 0.165, my = -0.087;
   mouths.smile = group(head, [0, my + 0.022, mz - 0.004]);
   mesh(torus(0.036, 0.0062, Math.PI * 0.66, 20), lip, mouths.smile, [0, 0, 0], { rot: [0.25, 0, -Math.PI * 0.83] });
   mouths.grin = group(head, [0, my + 0.008, mz - 0.006]);
@@ -173,17 +189,13 @@ export function makePerson(parent, look) {
   mouths.flat = group(head, [0, my, mz]);
   mesh(cap(0.006, 0.04, 8), lip, mouths.flat, [0, 0, 0], { rot: [0, 0, Math.PI / 2] });
   if (L.moustache) {
-    for (const s of [-1, 1]) mesh(cap(0.017, 0.05, 10), hair, head, [s * 0.033, -0.062, 0.172], { rot: [0, s * 0.3, s * -1.25 + Math.PI], scale: [1, 1, 0.7] });
-    for (let i = 0; i < 70; i++) {
-      const a = (r() - 0.5) * 1.9, y = -0.105 - r() * 0.05;
-      mesh(sph(0.012, 6), hair, head, [Math.sin(a) * 0.115, y - Math.abs(a) * -0.02, 0.042 + Math.cos(a) * 0.108], { cast: false });
-    }
+    for (const s of [-1, 1]) mesh(sph(0.03, 32), hair, head, [s * 0.026, -0.064, 0.166], { rot: [0, s * 0.35, s * -0.3], scale: [1.35, 0.46, 0.55], receive: false });
   }
   if (L.glasses) {
     const fr = mat('#3a2a22', { roughness: 0.3, metalness: 0.4 });
     for (const s of [-1, 1]) {
       mesh(torus(0.047, 0.0048, Math.PI * 2, 32), fr, head, [s * 0.064, 0.005, 0.185], { rot: [0, s * 0.18, 0] });
-      mesh(box(0.004, 0.006, 0.19), fr, head, [s * 0.155, 0.012, 0.093], { rot: [0, s * 0.3, 0] });
+      strut([s * 0.108, 0.012, 0.183], [s * 0.174, 0.006, 0.0], 0.0035, fr, head);
     }
     mesh(box(0.034, 0.005, 0.005), fr, head, [0, 0.015, 0.192]);
   }

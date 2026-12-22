@@ -4,7 +4,7 @@ import { Audio } from '@remotion/media';
 import { createFilm } from './engine/film';
 
 export const FPS = 30;
-export const FRAMES = 924; // 30.8 s: ends in the pause after "He just licks your hand."
+export const FRAMES = 17005; // 30.8 s: ends in the pause after "He just licks your hand."
 
 export const Video = () => {
   const frame = useCurrentFrame();
@@ -26,7 +26,7 @@ export const Video = () => {
   return (
     <AbsoluteFill style={{ backgroundColor: '#000' }}>
       <canvas ref={canvas} width={width} height={height} style={{ width: '100%', height: '100%' }} />
-      <Audio src={staticFile('voiceover.wav')} />
+      <Audio src={staticFile('voiceover.mp3')} />
     </AbsoluteFill>
   );
 };

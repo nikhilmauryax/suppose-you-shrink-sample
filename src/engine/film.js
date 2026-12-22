@@ -4,6 +4,14 @@ import { makePerson, YOU, DAD } from './person';
 import { makeDog } from './dog';
 import { makeVan, makeFridge, makeSofa, makeBike, makeTrailer, makeKeys, makeShrinkFx, shrinkScale } from './props';
 import { buildYard, buildKitchen, buildLiving } from './world';
+import { stage } from './stage';
+import { buildShopIn, buildRiver, buildFlat, buildTheatre, buildGarage, buildStreet } from './sets2';
+import ch1 from '../story/ch1';
+import ch2 from '../story/ch2';
+import ch3 from '../story/ch3';
+import ch4 from '../story/ch4';
+import ch5 from '../story/ch5';
+import ch6 from '../story/ch6';
 
 const VAN_S = 0.022; // pocket size: about 9.5 cm long, smaller than dad's keys
 const FRIDGE_S = 0.072;
@@ -322,6 +330,10 @@ const SHOTS = [
   }],
 ];
 
+const OPENING = SHOTS.length;
+SHOTS.push(...ch1, ...ch2, ...ch3, ...ch4, ...ch5, ...ch6);
+const DURATION = 566.816;
+
 function kneel(you, t, o) {
   you.pose({ x: -2.62, z: 4.42, yaw: 1.2, drop: 0.4, lean: 0.14 + breathe(t), footL: [-0.11, 0.07, -0.3], footR: [0.13, 0.065, 0.27], ...o });
 }
@@ -337,16 +349,27 @@ export function createFilm(canvas) {
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 0.95;
   const camera = new THREE.PerspectiveCamera(35, W / H, 0.1, 200);
-  const builders = { yard: yardSet, kitchen: kitchenSet, living: livingSet };
+  const builders = {
+    yard: yardSet, kitchen: kitchenSet, living: livingSet,
+    home: () => stage(buildYard()), shop: () => stage(buildShopIn()), river: () => stage(buildRiver()), flat: () => stage(buildFlat()),
+    theatre: () => stage(buildTheatre()), garage: () => stage(buildGarage()), street: () => stage(buildStreet()),
+  };
   const sets = {};
 
   function render(t) {
     let i = SHOTS.length - 1;
     while (SHOTS[i][0] > t + 1e-6) i--;
     const [start, name, fn] = SHOTS[i];
-    const end = SHOTS[i + 1]?.[0] ?? 30.8;
+    const end = SHOTS[i + 1]?.[0] ?? DURATION;
     const set = (sets[name] ||= builders[name]());
     // everything starts from the same clean state in every frame
+    const later = i >= OPENING;
+    if (later) {
+      set.hideAll();
+      if (set.door) set.door.rotation.y = 0;
+      if (set.valance) set.valance.position.y = 4.35;
+      set.animate(name === 'home' ? t % 30 : t);
+    } else {
     for (const k of ['you', 'dad', 'dog']) if (set[k]) set[k].root.visible = true;
     for (const k of ['van', 'bike', 'trailer', 'keys', 'fridge', 'sofa']) if (set[k]) set[k].g.visible = false;
     set.fx.set(0, V(), V(), 1, 1);
@@ -363,7 +386,8 @@ export function createFilm(canvas) {
       set.trailer.g.visible = i === 13;
     } else if (set.fridge) set.fridge.g.visible = true;
     else set.sofa.g.visible = true;
-    set.animate(t);
+      set.animate(t);
+    }
 
     const c = fn(set, t, clamp((t - start) / (end - start)));
     // a little handheld life, scaled to the shot distance
@@ -395,9 +419,10 @@ export function createFilm(canvas) {
 
     ctx.filter = 'none';
     ctx.clearRect(0, 0, W, H);
-    if (c.dof && c.blur > 0.3) {
+    const subjects = (c.dof || []).map((k) => (later ? set.peek(k) : set[k])).filter(Boolean).map((o) => o.root || o.g);
+    if (subjects.length && c.blur > 0.3) {
       // two passes: soft background, sharp subjects
-      const fg = new Set(c.dof.map((k) => (set[k].root || set[k].g)));
+      const fg = new Set(subjects);
       const rest = set.scene.children.filter((o) => !fg.has(o) && !o.isLight && o.visible && !o.isSprite);
       const fgList = [...fg].filter((o) => o.visible);
       fgList.forEach((o) => (o.visible = false));
@@ -418,13 +443,47 @@ export function createFilm(canvas) {
       renderer.render(set.scene, camera);
       ctx.drawImage(renderer.domElement, 0, 0);
     }
+    if (c.grade) grade(ctx, c.grade, W, H);
     // warm grade and vignette
     const v = ctx.createRadialGradient(W / 2, H * 0.48, H * 0.45, W / 2, H / 2, W * 0.66);
     v.addColorStop(0, 'rgba(30,12,4,0)');
     v.addColorStop(1, 'rgba(30,12,4,0.42)');
     ctx.fillStyle = v;
     ctx.fillRect(0, 0, W, H);
+    if (c.timer) dial(ctx, c.timer, W, H);
   }
 
   return { render, dispose: () => renderer.dispose() };
+}
+
+// a flat colour wash over the finished frame: old memories, imagined moments, early morning
+function grade(ctx, kind, W, H) {
+  ctx.save();
+  const wash = (mode, color) => { ctx.globalCompositeOperation = mode; ctx.fillStyle = color; ctx.fillRect(0, 0, W, H); };
+  if (kind === 'memory') { wash('color', 'rgba(150,110,64,0.62)'); wash('soft-light', 'rgba(255,214,150,0.35)'); }
+  else if (kind === 'dream') { wash('color', 'rgba(70,110,170,0.24)'); wash('screen', 'rgba(40,60,110,0.22)'); }
+  else wash('soft-light', 'rgba(170,205,255,0.3)');
+  ctx.restore();
+}
+
+// the ten-minute dial in the corner: a ring that empties, with the time left
+function dial(ctx, { left, total = 600 }, W, H) {
+  const k = W / 1920;
+  const x = W - 150 * k, y = 150 * k, R = 76 * k;
+  const v = clamp(left / total);
+  const s = Math.ceil(Math.max(0, left));
+  ctx.save();
+  ctx.fillStyle = 'rgba(28,18,12,0.72)';
+  ctx.beginPath(); ctx.arc(x, y, R + 16 * k, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 11 * k;
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = left <= 60 ? '#ff6a4a' : '#ffd45a';
+  ctx.lineCap = 'round';
+  if (v > 0) { ctx.beginPath(); ctx.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + v * Math.PI * 2); ctx.stroke(); }
+  ctx.fillStyle = '#fff7e8';
+  ctx.font = `600 ${42 * k}px Arial, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, x, y + 2 * k);
+  ctx.restore();
 }
